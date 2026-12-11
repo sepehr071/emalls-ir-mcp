@@ -92,7 +92,9 @@ async def test_search_null_answer_means_no_results(client, api):
 
 
 async def test_categories_by_words(client, api):
-    api["/swservice/site_search"] = fixture("suggest.json")
+    suggestions = fixture("suggest.json")
+    suggestions[0]["link"] = suggestions[0]["link"].replace("~Category~", "~category~")
+    api["/swservice/site_search"] = suggestions
     r = (await client.call_tool("em_categories", {"query": "لپ تاپ"})).structured_content
     assert r["categories"][0] == {"id": 9845, "name": "لپ تاپ و کامپیوتر"}
     assert len(r["categories"]) == 3 and "لپ تاپ ایسوس" in r["search_phrases"]
@@ -100,18 +102,24 @@ async def test_categories_by_words(client, api):
 
 async def test_categories_top_level_and_children(client, api):
     api["/"] = page("home.html")
-    api["/swservice/menulist"] = fixture("menulist.json")
+    items = fixture("menulist.json")
+    items.append({"title": "Samsung", "link": "/لیست-قیمت~category~39~search~samsung", "id": 0, "child": []})
+    api["/swservice/menulist"] = items
     top = (await client.call_tool("em_categories", {})).structured_content["categories"]
     assert top[0]["id"] == 31416 and top[0]["name"] == "کالای دیجیتال"
     kids = (await client.call_tool("em_categories", {"parent_id": 31416})).structured_content["categories"]
-    assert [k["id"] for k in kids] == [39, 592, 41] and form(api.calls[-1])["catid"] == "31416"
+    assert [k["id"] for k in kids] == [39, 592, 41, 39] and form(api.calls[-1])["catid"] == "31416"
+    assert kids[-1]["brand"] == "samsung"
 
 
-async def test_product_details(client, api):
-    product_routes(api)
+@pytest.mark.parametrize(("category", "search"), [("~Category~", "~Search~"), ("~category~", "~search~")])
+async def test_product_details(client, api, category, search):
+    body = (FIXTURES / "product.html").read_text(encoding="utf-8")
+    body = body.replace("~Category~", category).replace("~Search~", search)
+    api[PRODUCT_PATH] = lambda request: httpx.Response(200, text=body)
     r = (await client.call_tool("em_product", {"product_id": PID})).structured_content
     assert r["title"].startswith("گوشی موبایل سامسونگ") and (r["price_min"], r["price_max"]) == (71400000, 92312000)
-    assert r["category_path"][-1]["id"] == 39 and r["brand"] == "سامسونگ (Samsung)"
+    assert [c["id"] for c in r["category_path"]] == [31416, 39] and r["brand"] == "سامسونگ (Samsung)"
     assert r["rating"] == 5.0 and r["specs"]["برند"] == "سامسونگ" and "~id~26506037" in r["url"]
 
 
@@ -123,10 +131,13 @@ async def test_product_gone_is_a_clear_error(client, api):
 
 async def test_offers_merge_page_rows_and_site_call_and_drop_dead_listings(client, api):
     product_routes(api)
+    body = (FIXTURES / "product.html").read_text(encoding="utf-8").replace('href="/Shop/20526/', 'href="/shop/20526/')
+    api[PRODUCT_PATH] = lambda request: httpx.Response(200, text=body)
     r = (await client.call_tool("em_offers", {"product_id": PID})).structured_content
     prices = [o["price"] for o in r["offers"]]
     assert prices == sorted(prices) and 71874000 not in prices  # the locked listing is dropped
     assert r["total_shops"] == len(prices) == 5  # 3 page rows + 2 live from the site call
+    assert {20526, 51914, 22476} <= {o.get("shop_id") for o in r["offers"]}
     assert r["offers"][0]["buy_url"].startswith("https://click.emalls.ir/click?")
     sent = form(api.calls[-1])
     assert sent["startfrom"] == "3" and sent["id"] == str(PID)

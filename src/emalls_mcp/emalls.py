@@ -169,7 +169,7 @@ async def em_search(
 
 
 def _cat_id(link: str) -> int | None:
-    m = re.search(r"Category~(\d+)", link or "")
+    m = re.search(r"Category~(\d+)", link or "", re.I)
     return int(m.group(1)) if m else None
 
 
@@ -201,7 +201,7 @@ async def em_categories(
         items = await post_json("/swservice/menulist", {"catid": parent_id}, SITE + "/")
         out = []
         for x in items or []:
-            brand = re.search(r"~Search~([^~]+)", x.get("link", ""))
+            brand = re.search(r"~Search~([^~]+)", x.get("link", ""), re.I)
             out.append(
                 {
                     "id": _cat_id(x.get("link", "")) or x.get("id"),
@@ -272,8 +272,8 @@ async def _product(product_id: int) -> dict[str, Any]:
     lo, hi = _price_range(page)
     votes = [_int(m.group(1)) or 0 for m in re.finditer(r'id="lblRate\d" value="(\d+)"', page)]
     links = re.findall(r'<a class="breadcrumb-link"[^>]*href="([^"]*)"[^>]*>(.*?)</a>', page, re.S)
-    crumbs = [{"id": _cat_id(h), "name": _text(n)} for h, n in links if _cat_id(h) and "~Search~" not in h]
-    brand = next((_text(n) for h, n in links if "~Search~" in h), None)
+    crumbs = [{"id": _cat_id(h), "name": _text(n)} for h, n in links if _cat_id(h) and "~search~" not in h.lower()]
+    brand = next((_text(n) for h, n in links if "~search~" in h.lower()), None)
     # the first table-prp after the spec heading holds the specs
     block = page[page.find('id="DivPartSpec"') :]
     specs = {
@@ -382,7 +382,7 @@ def _row_offer(row: str) -> dict[str, Any]:
         return _text(m.group(1)) if m else None
 
     city, _, province = (attr("data-city") or "").partition("-")
-    shop_id = re.search(r'href="/Shop/(\d+)/', row)
+    shop_id = re.search(r'href="/Shop/(\d+)/', row, re.I)
     buy = re.search(r'data-esrever="([^"]*)"', row) or re.search(
         r'class="[^"]*shop-button[^"]*" data-url="([^"]*)"', row
     )
